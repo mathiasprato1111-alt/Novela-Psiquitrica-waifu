@@ -69,6 +69,9 @@ jobs:
     env:
       # Los runners de GitHub traen un NDK incompatible con el de Ren'Py.
       ANDROID_NDK_HOME: ""
+      # Necesario para que iconmaker.py (pygame.display.init) funcione sin servidor X.
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
     steps:
       - uses: actions/checkout@v4
 
@@ -78,6 +81,15 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Generar keystore de firma para CI
+        run: |
+          keytool -genkeypair -v \
+            -keystore "${{ github.workspace }}/android.keystore" \
+            -alias android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=ExpedienteCarmesi, OU=Game, O=ExpedienteCarmesi, L=Unknown, ST=Unknown, C=US"
+
       - name: Instalar Ren'Py + RAPT + Android SDK
         uses: Ayowel/renpy-setup-action@v3
         with:
@@ -86,6 +98,11 @@ jobs:
           dlc: rapt
           android_sdk: true
           android_sdk_owner: ExpedienteCarmesi
+          android_properties: |
+            key.alias=android
+            key.store.password=android
+            key.alias.password=android
+            key.store=${{ github.workspace }}/android.keystore
 
       - name: Compilar APK
         uses: Ayowel/renpy-setup-action@v3
