@@ -1,0 +1,20 @@
+{
+  "package": "com.expedientecarmesi.game",
+  "name": "Expediente Carmesí",
+  "icon_name": "Expediente Carmesí",
+  "version": "0.6.0",
+  "numeric_version": 600,
+  "orientation": "sensorLandscape",
+  "permissions": ["VIBRATE"],
+  "include_pil": false,
+  "include_sqlite": false,
+  "layout": null,
+  "source": false,
+  "expansion": false,
+  "google_play_key": null,
+  "google_play_salt": null,
+  "store": "none",
+  "update_icons": true,
+  "update_always": true,
+  "update_keystores": false
+}

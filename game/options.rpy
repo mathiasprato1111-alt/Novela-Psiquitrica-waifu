@@ -24,7 +24,7 @@ define gui.show_name = True
 
 ## Versión del juego.
 
-define config.version = "0.5.3"
+define config.version = "0.6.0"
 
 
 ## Texto situado en la pantalla 'Acerca de' del juego. Coloca el texto entre
@@ -192,6 +192,10 @@ init python:
     build.classify('**/.**', None)
     build.classify('**/#**', None)
     build.classify('**/thumbs.db', None)
+    build.classify('assets/**', None)
+    build.classify('dists/**', None)
+    build.classify('lore_oculto/**', None)
+    build.classify('game/saves/**', None)
 
     ## Para archivar, se clasifican como 'archive'.
 

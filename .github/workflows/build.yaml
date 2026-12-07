@@ -1,69 +1,146 @@
-name: Compilar Expediente Carmesí (Ren'Py)
+name: Compilar y publicar Expediente Carmesí
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
-      renpy_version:
-        description: "Versión del SDK de Ren'Py"
-        required: false
-        default: "8.6.2"
-  push:
-    paths:
-      - ".github/workflows/build.yaml"
+      tag:
+        description: "Etiqueta a publicar (ej. v0.6.0)"
+        required: true
 
 permissions:
   contents: write
 
+env:
+  RENPY_VERSION: "8"
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
-  build:
+  lint:
+    name: Lint de Ren'Py
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repositorio
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Descargar Ren'Py SDK
-        env:
-          RENPY_VERSION: ${{ inputs.renpy_version || '8.6.2' }}
-        run: |
-          mkdir -p /tmp/renpy-sdk
-          curl -fL "https://www.renpy.org/dl/${RENPY_VERSION}/renpy-${RENPY_VERSION}-sdk.tar.bz2" -o /tmp/renpy-sdk.tar.bz2
-          tar -xjf /tmp/renpy-sdk.tar.bz2 -C /tmp/renpy-sdk --strip-components=1
-          rm -f /tmp/renpy-sdk.tar.bz2
+      - name: Instalar Ren'Py
+        uses: Ayowel/renpy-setup-action@v3
+        with:
+          action: install
+          version: ${{ env.RENPY_VERSION }}
 
-      - name: Validar scripts con Ren'Py Lint
-        run: |
-          /tmp/renpy-sdk/renpy.sh . lint
+      - name: Lint
+        uses: Ayowel/renpy-setup-action@v3
+        with:
+          action: lint
 
-      - name: Compilar distribuciones (PC y macOS)
-        run: |
-          /tmp/renpy-sdk/renpy.sh /tmp/renpy-sdk/launcher distribute . --package pc --package mac --destination ExpedienteCarmesi-dists
+  desktop:
+    name: Compilar Windows y Linux
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Subir artefactos compilados
+      - name: Instalar Ren'Py
+        uses: Ayowel/renpy-setup-action@v3
+        with:
+          action: install
+          version: ${{ env.RENPY_VERSION }}
+
+      - name: Compilar distribuciones
+        uses: Ayowel/renpy-setup-action@v3
+        with:
+          action: distribute
+          packages: win, linux
+          out_dir: dist-desktop
+
+      - name: Subir artefactos
         uses: actions/upload-artifact@v4
         with:
-          name: ExpedienteCarmesi-0.5.3-builds
-          path: "ExpedienteCarmesi-dists/*"
+          name: desktop
+          path: dist-desktop/*
           if-no-files-found: error
 
-      - name: Publicar Release v0.5.3
+  android:
+    name: Compilar Android (APK)
+    needs: lint
+    runs-on: ubuntu-latest
+    env:
+      # Los runners de GitHub traen un NDK incompatible con el de Ren'Py.
+      ANDROID_NDK_HOME: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Instalar Ren'Py + RAPT + Android SDK
+        uses: Ayowel/renpy-setup-action@v3
+        with:
+          action: install
+          version: ${{ env.RENPY_VERSION }}
+          dlc: rapt
+          android_sdk: true
+          android_sdk_owner: ExpedienteCarmesi
+
+      - name: Compilar APK
+        uses: Ayowel/renpy-setup-action@v3
+        with:
+          action: android_build
+          build_type: apk
+          out_dir: dist-android
+
+      - name: Subir artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist-android/*.apk
+          if-no-files-found: error
+
+  release:
+    name: Publicar release
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar artefactos
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Publicar en GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cat << 'EOF' > /tmp/release_notes.md
-          ## Expediente Carmesí v0.5.3
+          ls -la release-files
+          cat > /tmp/notes.md << 'EOF'
+          ## Expediente Carmesí ${{ env.RELEASE_TAG }}
 
-          ### Novedades y cambios
-          - **Protagonista actualizado:** reemplazo de sprites por **Dr. Dante** (`600x880` RGBA) y actualización completa de guion y diálogos.
-          - **Nueva música ambiental:** pistas `.ogg` dedicadas para el menú principal, casa del protagonista, pasillo del hospital y consultorio.
-          - **Nueva interfaz y Expedientes:** paleta clínica-carmesí en `gui.rpy` / `screens.rpy` y nueva pantalla de **Expedientes** con ficha clínica, historia y diagnóstico de cada personaje.
-          - **Guion refinado:** diálogos e introducción pulidos para el prólogo del Hospital Psiquiátrico San Judas.
-          - **Repositorio y licencias:** esquema de doble licencia (GNU GPLv3 para código en `LICENSE` y límites de uso de Dante/CAPCOM en `LICENSE-ASSETS.md`), `.gitignore` ampliado y compilación automatizada en GitHub Actions.
+          ### Novedades
+          - Ciclo jugable de 14 días con doble bucle y giro meta-narrativo.
+          - Estadísticas de comida, sueño, cordura y cariño por paciente.
+          - Rutas completas de Jude, Emma, Ruddy, Lisbeth y Lanna, más el lore del staff y 12 finales.
+          - Nuevas locaciones: patio, planta alta, habitaciones, comedor y Ala Norte.
+          - Interfaz rediseñada, nuevo menú principal y sprites de Dante actualizados.
+          - Corrección de errores de sintaxis, crashes y continuidad narrativa.
+
+          ### Descargas
+          - **Windows:** `*-win.zip`
+          - **Linux:** `*-linux.tar.bz2`
+          - **Android:** `*.apk` (instalación manual; firmado con una clave generada en CI)
           EOF
 
-          if gh release view v0.5.3 >/dev/null 2>&1; then
-            gh release edit v0.5.3 --title "Expediente Carmesí v0.5.3" --notes-file /tmp/release_notes.md
-            gh release upload v0.5.3 ExpedienteCarmesi-dists/* --clobber
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-files/* --clobber
+            gh release edit "$RELEASE_TAG" --title "Expediente Carmesí $RELEASE_TAG" --notes-file /tmp/notes.md
           else
-            gh release create v0.5.3 ExpedienteCarmesi-dists/* --title "Expediente Carmesí v0.5.3" --notes-file /tmp/release_notes.md
+            gh release create "$RELEASE_TAG" release-files/* \
+              --title "Expediente Carmesí $RELEASE_TAG" \
+              --notes-file /tmp/notes.md
           fi
